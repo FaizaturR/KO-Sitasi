@@ -1,164 +1,320 @@
-import streamlit as st
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+
 import pandas as pd
-import networkx as nx
-import plotly.graph_objects as go
+import streamlit as st
 
-st.set_page_config(page_title="Biblio-Graph", page_icon="🕸️", layout="wide")
+import inti
+import kueri
 
-st.markdown("""
-<style>
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap');
-html,body,[class*="css"]{font-family:'DM Sans',sans-serif}
-.stApp{background:#F5F7FB}
-.block-container{padding-top:1.6rem;max-width:1450px}
-[data-testid="stSidebar"]{background:#111C3A}
-[data-testid="stSidebar"] *{color:#E8EEFF!important}
-.hero{background:linear-gradient(115deg,#172554,#263D80,#4169E1);padding:28px 32px;border-radius:20px;color:white;margin-bottom:20px}
-.hero small{color:#C5D5FF;font-weight:700;letter-spacing:1.5px}
-.hero h1{color:white;font-size:30px;margin:8px 0}
-.hero p{color:#E1E9FF;margin:0}
-.metric{background:white;border:1px solid #E5EAF2;border-radius:15px;padding:17px 19px;min-height:112px}
-.mlabel{color:#64748B;font-size:12px;font-weight:600}
-.mvalue{color:#172554;font-size:27px;font-weight:800;margin-top:8px}
-.mnote{color:#94A3B8;font-size:11px}
-.panel{background:white;border:1px solid #E5EAF2;border-radius:16px;padding:17px 19px}
-.note{background:#FFF8E7;border:1px solid #FDE7B0;color:#8A5A00;padding:12px 15px;border-radius:12px;font-size:12px;margin:12px 0 18px}
-</style>
-""", unsafe_allow_html=True)
+AKAR = Path(__file__).resolve().parent
+st.set_page_config(page_title="Alat SLR & Bibliometrik", page_icon="📚", layout="wide")
 
-# Preview data only. Replace with verified research data before analysis.
-articles = [
-"IndoBERT for Indonesian Sentiment Analysis","Deep Learning on Indonesian Social Media",
-"Transformer-Based Sentiment Classification","Sentiment Analysis of App Reviews",
-"BERT Model for Public Opinion Mining","CNN-LSTM for Indonesian Text",
-"Aspect-Based Sentiment Analysis","Comparative Study of LSTM and BERT",
-"Indonesian Tweet Sentiment Classification","Fine-Tuning IndoBERT for Reviews",
-"Neural Networks for Opinion Mining","Sentiment Classification in E-Commerce"
-]
-refs = [
-"BERT: Pre-training of Deep Bidirectional Transformers","Attention Is All You Need",
-"Deep Learning","IndoNLU: Benchmark and Resources","A Survey on Sentiment Analysis",
-"Indonesian Text Classification","Recurrent Neural Networks","Convolutional Neural Networks",
-"Pre-trained Language Models","Opinion Mining and Sentiment Analysis",
-"Natural Language Processing","Transfer Learning for NLP"
-]
-bc = [(0,1,5),(0,2,4),(0,3,3),(1,2,4),(1,4,3),(2,3,5),(2,5,2),(3,4,4),(3,6,3),(4,5,3),(4,7,2),(5,6,4),(5,8,3),(6,7,4),(6,9,3),(7,8,3),(7,10,2),(8,9,4),(9,10,3),(10,11,2),(0,11,2)]
-cc = [(0,1,8),(0,2,6),(0,3,4),(1,2,7),(1,4,5),(2,3,5),(2,5,4),(3,4,6),(3,6,3),(4,5,5),(4,7,4),(5,6,6),(5,8,3),(6,7,5),(6,9,4),(7,8,4),(7,10,3),(8,9,5),(9,10,4),(10,11,3),(0,11,3)]
 
-def metric(label, value, note, icon):
-    st.markdown(f'<div class="metric"><div class="mlabel">{icon} &nbsp;{label}</div><div class="mvalue">{value}</div><div class="mnote">{note}</div></div>', unsafe_allow_html=True)
+# ---------- Utilitas ----------
+def rahasia(nama):
+    try:
+        return st.secrets.get(nama, "")
+    except Exception:  # secrets.toml belum dibuat
+        return ""
 
-def network(labels, edges, threshold, color):
-    g = nx.Graph()
-    g.add_nodes_from(range(len(labels)))
-    for a,b,w in edges:
-        if w >= threshold: g.add_edge(a,b,weight=w)
-    pos = nx.spring_layout(g, seed=17, weight="weight", k=.8)
-    ex,ey=[],[]
-    for a,b in g.edges:
-        ex += [pos[a][0],pos[b][0],None]
-        ey += [pos[a][1],pos[b][1],None]
-    edge = go.Scatter(x=ex,y=ey,mode="lines",line=dict(width=1.2,color="#CBD5E1"),hoverinfo="none")
-    ns=list(g.nodes)
-    node=go.Scatter(x=[pos[n][0] for n in ns],y=[pos[n][1] for n in ns],
-        mode="markers+text",text=[str(n+1) for n in ns],textposition="top center",
-        customdata=[labels[n] for n in ns],hovertemplate="<b>%{customdata}</b><extra></extra>",
-        marker=dict(size=[14+g.degree(n)*3 for n in ns],color=color,line=dict(width=1.5,color="white")))
-    fig=go.Figure([edge,node])
-    fig.update_layout(height=490,margin=dict(l=5,r=5,t=5,b=5),paper_bgcolor="white",
-        plot_bgcolor="white",showlegend=False,xaxis_visible=False,yaxis_visible=False)
-    return fig,g
 
-with st.sidebar:
-    st.markdown("## 🕸️ BIBLIO-GRAPH")
-    st.caption("Research network explorer")
-    st.markdown("---")
-    page=st.radio("NAVIGASI",["Dashboard","Bibliographic Coupling","Co-Citation","Tentang Aplikasi"])
-    st.markdown("---")
-    st.markdown("**TOPIK PENELITIAN**")
-    st.caption("Analisis Sentimen pada Teks Berbahasa Indonesia Menggunakan Deep Learning dan Transformer")
-    st.markdown("---")
-    st.caption("MODE PREVIEW · DATA ILUSTRASI")
+def folder_sesi():
+    """Tiap pengguna punya folder sementara sendiri agar hasilnya tidak tercampur."""
+    if "folder" not in st.session_state:
+        st.session_state.folder = tempfile.mkdtemp(prefix="slr_")
+    return Path(st.session_state.folder)
 
-st.markdown("""
-<div class="hero"><small>BIBLIOMETRIC NETWORK ANALYSIS</small>
-<h1>Analisis Bibliometrik Berbasis Graf</h1>
-<p>Eksplorasi hubungan antarartikel dan referensi ilmiah melalui pendekatan jaringan bibliometrik.</p></div>
-""",unsafe_allow_html=True)
-st.markdown('<div class="note">ⓘ <b>Mode preview:</b> angka, tabel, dan graf di halaman ini adalah data ilustrasi untuk menampilkan desain. Belum merupakan hasil penelitian.</div>',unsafe_allow_html=True)
 
-if page=="Dashboard":
-    st.markdown("### Ringkasan penelitian")
-    st.caption("Gambaran umum dataset dan jaringan bibliometrik.")
-    c=st.columns(4)
-    for col,args in zip(c,[("Total Artikel","32","Artikel terindeks","📄"),("Total Penulis","86","Penulis teridentifikasi","✍️"),("Total Referensi","1.248","Rekaman referensi","📚"),("Tahun Publikasi","2020–2026","Rentang tahun","📅")]):
-        with col: metric(*args)
-    st.write("")
-    left,right=st.columns([1.4,1])
-    with left:
-        st.markdown('<div class="panel">**Distribusi artikel per tahun**</div>',unsafe_allow_html=True)
-        fig=go.Figure(go.Bar(x=[2020,2021,2022,2023,2024,2025,2026],y=[2,0,1,4,2,12,11],marker_color="#4169E1"))
-        fig.update_layout(height=300,margin=dict(l=10,r=10,t=20,b=10),paper_bgcolor="white",plot_bgcolor="white",yaxis_title="Jumlah artikel")
-        fig.update_yaxes(gridcolor="#EEF2F7")
-        st.plotly_chart(fig,use_container_width=True)
-    with right:
-        st.markdown('<div class="panel">**Komposisi jenis dokumen**</div>',unsafe_allow_html=True)
-        fig=go.Figure(go.Pie(labels=["Article","Conference Paper"],values=[17,15],hole=.68,marker_colors=["#4169E1","#06B6D4"]))
-        fig.update_layout(height=300,margin=dict(l=5,r=5,t=20,b=5),paper_bgcolor="white",showlegend=True)
-        st.plotly_chart(fig,use_container_width=True)
-    st.markdown("### Eksplorasi jaringan")
-    a,b=st.columns(2)
-    with a:
-        st.markdown('<div class="panel"><h3>🔗 Bibliographic Coupling</h3><p>Menghubungkan artikel berdasarkan kesamaan referensi yang digunakan.</p></div>',unsafe_allow_html=True)
-    with b:
-        st.markdown('<div class="panel"><h3>📖 Co-Citation</h3><p>Menghubungkan referensi yang sering dikutip secara bersamaan.</p></div>',unsafe_allow_html=True)
+def ke_csv(df):
+    return df.to_csv(index=False).encode("utf-8-sig")
 
-elif page=="Bibliographic Coupling":
-    st.markdown("### 🔗 Bibliographic Coupling")
-    st.caption("Jaringan keterkaitan antarartikel berdasarkan referensi yang sama.")
-    c=st.columns(3)
-    for col,args in zip(c,[("Artikel dalam jaringan","12","Node artikel","📄"),("Hubungan terbentuk","21","Edge sebelum filter","🔗"),("Kekuatan maksimum","5","Shared references","⚡")]):
-        with col: metric(*args)
-    st.write("")
-    threshold=st.slider("Minimum kekuatan hubungan",1,5,2,key="bc")
-    st.caption("Semakin tinggi threshold, semakin sedikit hubungan yang ditampilkan.")
-    fig,g=network(articles,bc,threshold,"#4169E1")
-    st.markdown('<div class="panel">**Visualisasi jaringan artikel**</div>',unsafe_allow_html=True)
-    st.plotly_chart(fig,use_container_width=True)
-    st.caption(f"Graf menampilkan {g.number_of_nodes()} node dan {g.number_of_edges()} edge.")
-    df=pd.DataFrame([{"Artikel 1":articles[a],"Artikel 2":articles[b],"Kekuatan Coupling":w} for a,b,w in bc if w>=threshold]).sort_values("Kekuatan Coupling",ascending=False)
-    st.markdown("#### Pasangan artikel dengan hubungan terkuat")
-    st.dataframe(df,use_container_width=True,hide_index=True)
-    st.download_button("⬇️ Unduh tabel CSV",df.to_csv(index=False).encode("utf-8-sig"),"bibliographic_coupling_preview.csv","text/csv")
 
-elif page=="Co-Citation":
-    st.markdown("### 📖 Co-Citation")
-    st.caption("Jaringan referensi yang dikutip secara bersamaan oleh artikel penelitian.")
-    c=st.columns(3)
-    for col,args in zip(c,[("Referensi dalam jaringan","12","Node referensi","📚"),("Hubungan co-citation","21","Edge sebelum filter","🔗"),("Frekuensi maksimum","8","Co-citation frequency","⚡")]):
-        with col: metric(*args)
-    st.write("")
-    threshold=st.slider("Minimum frekuensi co-citation",1,8,3,key="cc")
-    st.caption("Atur nilai minimum agar jaringan lebih fokus pada referensi yang sering dikutip bersama.")
-    fig,g=network(refs,cc,threshold,"#8B5CF6")
-    st.markdown('<div class="panel">**Visualisasi jaringan referensi**</div>',unsafe_allow_html=True)
-    st.plotly_chart(fig,use_container_width=True)
-    st.caption(f"Graf menampilkan {g.number_of_nodes()} node dan {g.number_of_edges()} edge.")
-    df=pd.DataFrame([{"Referensi 1":refs[a],"Referensi 2":refs[b],"Frekuensi Co-Citation":w} for a,b,w in cc if w>=threshold]).sort_values("Frekuensi Co-Citation",ascending=False)
-    st.markdown("#### Pasangan referensi dengan frekuensi tertinggi")
-    st.dataframe(df,use_container_width=True,hide_index=True)
-    st.download_button("⬇️ Unduh tabel CSV",df.to_csv(index=False).encode("utf-8-sig"),"co_citation_preview.csv","text/csv")
+def tombol_csv(df, nama):
+    st.download_button(f"⬇️ {nama}", ke_csv(df), nama, "text/csv", on_click="ignore")
 
-else:
-    st.markdown("### Tentang aplikasi")
-    st.markdown('<div class="panel">',unsafe_allow_html=True)
-    st.markdown("**Analisis Bibliometrik Berbasis Graf**")
-    st.write("Aplikasi ini dirancang untuk mengeksplorasi struktur hubungan dalam kumpulan publikasi ilmiah menggunakan pendekatan analisis jaringan bibliometrik.")
-    st.markdown("**Metode yang digunakan**")
-    st.write("- Bibliographic Coupling: menghubungkan dua artikel apabila keduanya memiliki referensi yang sama.")
-    st.write("- Co-Citation: menghubungkan dua referensi apabila keduanya dikutip bersama oleh artikel lain.")
-    st.write("**Teknologi:** Python · Streamlit · NetworkX · Plotly · Pandas")
-    st.markdown('</div>',unsafe_allow_html=True)
 
-st.markdown("---")
-st.caption("BIBLIO-GRAPH · Prototype antarmuka aplikasi analisis bibliometrik")
+def pilih_data(kunci_sesi, contoh, label):
+    """Sumber data: unggahan, hasil langkah sebelumnya, atau contoh."""
+    pilihan = ["Unggah CSV", "Contoh data"]
+    if kunci_sesi in st.session_state:
+        pilihan.insert(0, "Hasil langkah sebelumnya")
+    sumber = st.radio("Sumber data", pilihan, horizontal=True, key=f"sumber_{label}")
+    if sumber == "Hasil langkah sebelumnya":
+        df = st.session_state[kunci_sesi]
+    elif sumber == "Contoh data":
+        df = pd.read_csv(AKAR / "contoh_data" / contoh)
+    else:
+        berkas = st.file_uploader(label, type="csv")
+        if berkas is None:
+            st.info("Unggah file CSV untuk melanjutkan.")
+            st.stop()
+        try:
+            df = pd.read_csv(berkas)
+        except Exception as e:
+            st.error(f"CSV tidak bisa dibaca (mungkin rusak setelah disimpan ulang di Excel): {e}")
+            st.stop()
+    st.caption(f"{len(df):,} baris")
+    return df
+
+
+# ---------- 1. Pencarian ----------
+def halaman_cari():
+    st.header("1. Pencarian artikel")
+    st.write("Scopus, Web of Science, dan ScienceDirect. API key hanya dipakai untuk "
+             "pencarian dan tidak disimpan ke file.")
+    ada_secret = bool(rahasia("SCOPUS_API_KEY"))
+    key_scopus = st.text_input("API key Elsevier (Scopus & ScienceDirect)", type="password",
+                               placeholder="Terisi dari Secrets" if ada_secret else "")
+    key_wos = st.text_input("API key Web of Science (opsional)", type="password")
+    email = st.text_input("Email (dianjurkan, untuk OpenAlex)")
+
+    database = st.multiselect("Database", ["scopus", "wos", "sciencedirect"],
+                              default=["scopus", "sciencedirect"])
+    a, b = st.columns(2)
+    mulai = a.number_input("Tahun mulai", 1990, 2100, kueri.TAHUN_MULAI)
+    akhir = b.number_input("Tahun akhir", 1990, 2100, kueri.TAHUN_AKHIR)
+    q_scopus = st.text_area("Kueri Scopus", kueri.SCOPUS, height=160)
+    q_wos = st.text_area("Kueri Web of Science", kueri.WOS, height=130)
+    q_sd = st.text_area("Kueri ScienceDirect (JSON, maks 250 karakter per field)",
+                        json.dumps(kueri.SCIENCEDIRECT, indent=2), height=220)
+    lengkapi = st.checkbox("Lengkapi abstrak (OpenAlex & Semantic Scholar)", value=True)
+
+    keluar = folder_sesi() / "pencarian"
+    if st.button("Jalankan pencarian", type="primary"):
+        key_scopus = key_scopus.strip() or rahasia("SCOPUS_API_KEY")
+        key_wos = key_wos.strip() or rahasia("WOS_API_KEY")
+        if not database:
+            st.error("Pilih minimal satu database.")
+            st.stop()
+        if akhir < mulai:
+            st.error("Tahun akhir harus sama atau setelah tahun mulai.")
+            st.stop()
+        try:
+            sd = json.loads(q_sd)
+        except json.JSONDecodeError as e:
+            st.error(f"JSON kueri ScienceDirect salah: {e}")
+            st.stop()
+
+        keluar.mkdir(parents=True, exist_ok=True)
+        for lama in keluar.glob("*.*"):
+            lama.unlink()
+        cfg = folder_sesi() / "kueri.json"
+        cfg.write_text(json.dumps({"tahun_mulai": mulai, "tahun_akhir": akhir,
+                                   "scopus": q_scopus, "wos": q_wos,
+                                   "sciencedirect": sd}), encoding="utf-8")
+        perintah = [sys.executable, "-u", str(AKAR / "slr_fetch.py"), "--sources", *database,
+                    "--config", str(cfg), "--out", str(keluar)]
+        if email:
+            perintah += ["--email", email]
+        if not lengkapi:
+            perintah.append("--no-enrich")
+        # Proses terpisah: key tiap pengguna tidak saling tercampur
+        env = {**os.environ, "SCOPUS_API_KEY": key_scopus, "WOS_API_KEY": key_wos,
+               "PYTHONIOENCODING": "utf-8"}
+
+        kotak, baris = st.empty(), []
+        with st.spinner("Mencari..."):
+            proses = subprocess.Popen(perintah, env=env, stdout=subprocess.PIPE,
+                                      stderr=subprocess.STDOUT, text=True, encoding="utf-8")
+            for teks in proses.stdout:
+                baris.append(teks.rstrip())
+                kotak.code("\n".join(baris[-20:]))
+            proses.wait()
+        if proses.returncode == 0:
+            st.session_state.artikel = pd.read_csv(keluar / "hasil_gabungan.csv")
+            st.success("Pencarian selesai.")
+        else:
+            st.session_state.pop("artikel", None)
+            st.error("Pencarian gagal. Baca log di atas.")
+
+    if (keluar / "hasil_gabungan.csv").exists():
+        df = pd.read_csv(keluar / "hasil_gabungan.csv")
+        st.metric("Artikel unik", len(df))
+        st.dataframe(df, hide_index=True)
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for f in keluar.glob("*.*"):
+                z.write(f, f.name)
+        st.download_button("⬇️ Semua hasil (CSV, RIS untuk Rayyan, log PRISMA)",
+                           buf.getvalue(), "hasil_pencarian.zip", on_click="ignore")
+
+
+# ---------- 2. Deduplikasi ----------
+def halaman_duplikat():
+    st.header("2. Hapus duplikat")
+    df = pilih_data("artikel", "hasil_gabungan.csv", "CSV hasil pencarian")
+    try:
+        bersih = inti.hapus_duplikat(df)
+    except ValueError as e:
+        st.error(str(e))
+        return
+    st.session_state.bersih = bersih
+    a, b, c = st.columns(3)
+    a.metric("Sebelum", len(df))
+    b.metric("Sesudah", len(bersih))
+    c.metric("Duplikat dihapus", len(df) - len(bersih))
+    st.dataframe(bersih, hide_index=True)
+    tombol_csv(bersih, "hasil_tanpa_duplikat.csv")
+
+
+# ---------- 3. Unduh PDF ----------
+def halaman_pdf():
+    st.header("3. Unduh PDF open access")
+    df = pilih_data("bersih", "hasil_gabungan.csv", "CSV artikel")
+    email = st.text_input("Email kamu (wajib untuk Unpaywall)")
+    maks = st.number_input("Maksimum artikel diproses", 1, 200, min(max(len(df), 1), 50))
+
+    if st.button("Mulai unduh", type="primary"):
+        if "@" not in email:
+            st.error("Isi email yang valid.")
+            return
+        try:
+            kdoi, kjudul = inti.kolom_doi_judul(df)
+        except ValueError as e:
+            st.error(str(e))
+            return
+        data = df.head(int(maks))
+        bar, laporan, buf, total = st.progress(0.0), [], io.BytesIO(), 0
+        with zipfile.ZipFile(buf, "w") as z:
+            for i, row in enumerate(data.to_dict("records"), 1):
+                doi = inti.normalisasi_doi(row[kdoi])
+                judul, berkas = row[kjudul], ""
+                bar.progress(i / len(data), f"{i}/{len(data)}: {str(judul)[:80]}")
+                if total > 200 * 1024 * 1024:
+                    status = "Dilewati (batas 200 MB tercapai)"
+                elif not doi:
+                    status = "DOI kosong"
+                else:
+                    try:
+                        url = inti.cari_url_pdf(doi, email)
+                        isi = inti.ambil_pdf(url) if url else None
+                        if isi:
+                            berkas = f"{i:03d} {inti.nama_file(judul)}.pdf"
+                            z.writestr(berkas, isi)
+                            total += len(isi)
+                            status = "Berhasil"
+                        else:
+                            status = ("Link tersedia, tetapi gagal download" if url
+                                      else "PDF OA tidak ditemukan")
+                    except Exception as e:
+                        status = f"Error: {str(e)[:150]}"
+                    time.sleep(1)
+                laporan.append({"Title": judul, "DOI": doi, "Status": status, "File PDF": berkas})
+            z.writestr("laporan_download_pdf.csv", ke_csv(pd.DataFrame(laporan)))
+        st.session_state.pdf = (pd.DataFrame(laporan), buf.getvalue())
+
+    if "pdf" in st.session_state:
+        laporan, isi_zip = st.session_state.pdf
+        st.metric("PDF berhasil", int((laporan["Status"] == "Berhasil").sum()))
+        st.dataframe(laporan, hide_index=True)
+        st.download_button("⬇️ pdf_artikel.zip", isi_zip, "pdf_artikel.zip", on_click="ignore")
+
+
+# ---------- 4. Ekstraksi referensi ----------
+def halaman_referensi():
+    st.header("4. Ekstraksi referensi")
+    df = pilih_data("bersih", "hasil_gabungan.csv", "CSV artikel")
+    key = st.text_input("API key OpenAlex (gratis, dari openalex.org/settings/api)",
+                        type="password") or rahasia("OPENALEX_API_KEY")
+
+    if st.button("Ekstrak referensi", type="primary"):
+        try:
+            kdoi, kjudul = inti.kolom_doi_judul(df)
+        except ValueError as e:
+            st.error(str(e))
+            return
+        bar, semua, laporan = st.progress(0.0), [], []
+        for i, row in enumerate(df.to_dict("records"), 1):
+            doi = inti.normalisasi_doi(row[kdoi])
+            judul = row[kjudul]
+            bar.progress(i / len(df), f"{i}/{len(df)}: {str(judul)[:80]}")
+            refs, status = [], "DOI kosong"
+            if doi:
+                try:
+                    refs, status = inti.referensi_artikel(doi, key)
+                except Exception as e:
+                    # Pesan requests bisa memuat URL berisi API key
+                    status = f"Error: {type(e).__name__}"
+            semua += [{"Artikel Sumber": judul, "DOI Artikel Sumber": doi, **r} for r in refs]
+            laporan.append({"Judul Artikel": judul, "DOI": doi,
+                            "Jumlah Referensi": len(refs), "Status": status})
+        hasil = pd.DataFrame(semua)
+        st.session_state.ekstraksi = (hasil, pd.DataFrame(laporan))
+        if not hasil.empty:
+            st.session_state.referensi = hasil
+
+    if "ekstraksi" in st.session_state:
+        hasil, laporan = st.session_state.ekstraksi
+        st.metric("Total referensi", len(hasil))
+        st.dataframe(laporan, hide_index=True)
+        tombol_csv(hasil, "semua_referensi.csv")
+        tombol_csv(laporan, "laporan_ekstraksi.csv")
+
+
+# ---------- 5 & 6. Jaringan ----------
+def tampilkan_graf(G, tabel, nama, judul_graf, keterangan):
+    a, b = st.columns(2)
+    a.metric("Node", G.number_of_nodes())
+    b.metric("Hubungan", G.number_of_edges())
+    if G.number_of_nodes() == 0:
+        st.warning("Tidak ada data yang memenuhi filter. Turunkan batas minimum.")
+        return
+    if G.number_of_edges() > 5000:
+        st.warning("Hubungan terlalu banyak untuk digambar. Perketat filter.")
+        tombol_csv(tabel, f"{nama}.csv")
+        return
+    html = inti.graf_html(G, keterangan)
+    st.iframe(html, height=680)
+    st.dataframe(tabel, hide_index=True)
+    tombol_csv(tabel, f"{nama}.csv")
+    st.download_button("⬇️ Graf interaktif (HTML)", html, f"{nama}.html", "text/html",
+                       on_click="ignore")
+    if st.checkbox("Siapkan gambar PNG"):
+        st.download_button("⬇️ PNG", inti.graf_png(G, judul_graf), f"{nama}.png",
+                           "image/png", on_click="ignore")
+
+
+def halaman_kositasi():
+    st.header("5. Analisis ko-sitasi")
+    df = pilih_data("referensi", "semua_referensi.csv", "CSV semua_referensi")
+    a, b = st.columns(2)
+    minimum = a.slider("Referensi dikutip minimal oleh ... artikel", 1, 10, 2)
+    maks = b.slider("Maksimum node", 20, 300, 100, 10)
+    judul = st.text_input("Judul graf", "Co-Citation Network")
+    try:
+        G, tabel = inti.kositasi(df, minimum, maks)
+    except ValueError as e:
+        st.error(str(e))
+        return
+    tampilkan_graf(G, tabel, "kositasi", judul, "kali ko-sitasi")
+
+
+def halaman_coupling():
+    st.header("6. Bibliographic coupling")
+    df = pilih_data("referensi", "semua_referensi.csv", "CSV semua_referensi")
+    minimum = st.slider("Minimum referensi yang sama", 1, 20, 1)
+    judul = st.text_input("Judul graf", "Bibliographic Coupling Network")
+    try:
+        G, tabel = inti.coupling(df, minimum)
+    except ValueError as e:
+        st.error(str(e))
+        return
+    tampilkan_graf(G, tabel, "bibliographic_coupling", judul, "referensi sama")
+
+
+st.navigation([
+    st.Page(halaman_cari, title="1. Pencarian", url_path="pencarian", default=True),
+    st.Page(halaman_duplikat, title="2. Hapus duplikat", url_path="duplikat"),
+    st.Page(halaman_pdf, title="3. Unduh PDF", url_path="pdf"),
+    st.Page(halaman_referensi, title="4. Ekstraksi referensi", url_path="referensi"),
+    st.Page(halaman_kositasi, title="5. Ko-sitasi", url_path="kositasi"),
+    st.Page(halaman_coupling, title="6. Bibliographic coupling", url_path="coupling"),
+]).run()

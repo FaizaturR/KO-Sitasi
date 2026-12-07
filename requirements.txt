@@ -1,4 +1,6 @@
-streamlit
-pandas
-networkx
-plotly
+streamlit==1.68.0
+pandas>=2.2
+requests>=2.31
+networkx>=3.2
+pyvis==0.3.2
+matplotlib>=3.8
