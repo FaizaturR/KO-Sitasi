@@ -3,162 +3,132 @@ import pandas as pd
 import networkx as nx
 import plotly.graph_objects as go
 
-st.set_page_config(page_title="Biblio-Graph", page_icon="🕸️", layout="wide")
-
+st.set_page_config(page_title="Analisis Referensi & Jaringan Sitasi", page_icon="📚", layout="wide")
 st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap');
-html,body,[class*="css"]{font-family:'DM Sans',sans-serif}
-.stApp{background:#F5F7FB}
-.block-container{padding-top:1.6rem;max-width:1450px}
-[data-testid="stSidebar"]{background:#111C3A}
-[data-testid="stSidebar"] *{color:#E8EEFF!important}
-.hero{background:linear-gradient(115deg,#172554,#263D80,#4169E1);padding:28px 32px;border-radius:20px;color:white;margin-bottom:20px}
-.hero small{color:#C5D5FF;font-weight:700;letter-spacing:1.5px}
-.hero h1{color:white;font-size:30px;margin:8px 0}
-.hero p{color:#E1E9FF;margin:0}
-.metric{background:white;border:1px solid #E5EAF2;border-radius:15px;padding:17px 19px;min-height:112px}
-.mlabel{color:#64748B;font-size:12px;font-weight:600}
-.mvalue{color:#172554;font-size:27px;font-weight:800;margin-top:8px}
-.mnote{color:#94A3B8;font-size:11px}
-.panel{background:white;border:1px solid #E5EAF2;border-radius:16px;padding:17px 19px}
-.note{background:#FFF8E7;border:1px solid #FDE7B0;color:#8A5A00;padding:12px 15px;border-radius:12px;font-size:12px;margin:12px 0 18px}
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+html,body,[class*="css"]{font-family:Inter,system-ui,sans-serif}
+.stApp{background:#f6f6f4;color:#191919}.block-container{padding:1.2rem 1.5rem 2.5rem;max-width:1600px}
+[data-testid="stSidebar"]{background:#fff;border-right:1px solid #e2e2de}
+[data-testid="stMetric"]{background:#fff;border:1px solid #e2e2de;border-radius:10px;padding:12px 14px}
+[data-testid="stMetricLabel"]{font-size:12px;color:#666}[data-testid="stMetricValue"]{font-size:24px}
+div[data-testid="stPlotlyChart"],div[data-testid="stDataFrame"]{background:#fff;border:1px solid #e2e2de;border-radius:10px;padding:7px}
+.card{background:#fff;border:1px solid #e2e2de;border-radius:10px;padding:14px 16px;margin-bottom:12px}
+.muted{color:#666;font-size:12px}.preview{background:#fff8e7;border:1px solid #f1dfb5;color:#805b14;border-radius:8px;padding:9px 12px;font-size:12px;margin:12px 0 16px}
+div[data-testid="stTabs"] button{font-size:13px;font-weight:600}
 </style>
-""", unsafe_allow_html=True)
-
-# Preview data only. Replace with verified research data before analysis.
-articles = [
-"IndoBERT for Indonesian Sentiment Analysis","Deep Learning on Indonesian Social Media",
-"Transformer-Based Sentiment Classification","Sentiment Analysis of App Reviews",
-"BERT Model for Public Opinion Mining","CNN-LSTM for Indonesian Text",
-"Aspect-Based Sentiment Analysis","Comparative Study of LSTM and BERT",
-"Indonesian Tweet Sentiment Classification","Fine-Tuning IndoBERT for Reviews",
-"Neural Networks for Opinion Mining","Sentiment Classification in E-Commerce"
-]
-refs = [
-"BERT: Pre-training of Deep Bidirectional Transformers","Attention Is All You Need",
-"Deep Learning","IndoNLU: Benchmark and Resources","A Survey on Sentiment Analysis",
-"Indonesian Text Classification","Recurrent Neural Networks","Convolutional Neural Networks",
-"Pre-trained Language Models","Opinion Mining and Sentiment Analysis",
-"Natural Language Processing","Transfer Learning for NLP"
-]
-bc = [(0,1,5),(0,2,4),(0,3,3),(1,2,4),(1,4,3),(2,3,5),(2,5,2),(3,4,4),(3,6,3),(4,5,3),(4,7,2),(5,6,4),(5,8,3),(6,7,4),(6,9,3),(7,8,3),(7,10,2),(8,9,4),(9,10,3),(10,11,2),(0,11,2)]
-cc = [(0,1,8),(0,2,6),(0,3,4),(1,2,7),(1,4,5),(2,3,5),(2,5,4),(3,4,6),(3,6,3),(4,5,5),(4,7,4),(5,6,6),(5,8,3),(6,7,5),(6,9,4),(7,8,4),(7,10,3),(8,9,5),(9,10,4),(10,11,3),(0,11,3)]
-
-def metric(label, value, note, icon):
-    st.markdown(f'<div class="metric"><div class="mlabel">{icon} &nbsp;{label}</div><div class="mvalue">{value}</div><div class="mnote">{note}</div></div>', unsafe_allow_html=True)
-
-def network(labels, edges, threshold, color):
-    g = nx.Graph()
-    g.add_nodes_from(range(len(labels)))
-    for a,b,w in edges:
-        if w >= threshold: g.add_edge(a,b,weight=w)
-    pos = nx.spring_layout(g, seed=17, weight="weight", k=.8)
-    ex,ey=[],[]
-    for a,b in g.edges:
-        ex += [pos[a][0],pos[b][0],None]
-        ey += [pos[a][1],pos[b][1],None]
-    edge = go.Scatter(x=ex,y=ey,mode="lines",line=dict(width=1.2,color="#CBD5E1"),hoverinfo="none")
-    ns=list(g.nodes)
-    node=go.Scatter(x=[pos[n][0] for n in ns],y=[pos[n][1] for n in ns],
-        mode="markers+text",text=[str(n+1) for n in ns],textposition="top center",
-        customdata=[labels[n] for n in ns],hovertemplate="<b>%{customdata}</b><extra></extra>",
-        marker=dict(size=[14+g.degree(n)*3 for n in ns],color=color,line=dict(width=1.5,color="white")))
-    fig=go.Figure([edge,node])
-    fig.update_layout(height=490,margin=dict(l=5,r=5,t=5,b=5),paper_bgcolor="white",
-        plot_bgcolor="white",showlegend=False,xaxis_visible=False,yaxis_visible=False)
-    return fig,g
-
-with st.sidebar:
-    st.markdown("## 🕸️ BIBLIO-GRAPH")
-    st.caption("Research network explorer")
-    st.markdown("---")
-    page=st.radio("NAVIGASI",["Dashboard","Bibliographic Coupling","Co-Citation","Tentang Aplikasi"])
-    st.markdown("---")
-    st.markdown("**TOPIK PENELITIAN**")
-    st.caption("Analisis Sentimen pada Teks Berbahasa Indonesia Menggunakan Deep Learning dan Transformer")
-    st.markdown("---")
-    st.caption("MODE PREVIEW · DATA ILUSTRASI")
-
-st.markdown("""
-<div class="hero"><small>BIBLIOMETRIC NETWORK ANALYSIS</small>
-<h1>Analisis Bibliometrik Berbasis Graf</h1>
-<p>Eksplorasi hubungan antarartikel dan referensi ilmiah melalui pendekatan jaringan bibliometrik.</p></div>
 """,unsafe_allow_html=True)
-st.markdown('<div class="note">ⓘ <b>Mode preview:</b> angka, tabel, dan graf di halaman ini adalah data ilustrasi untuk menampilkan desain. Belum merupakan hasil penelitian.</div>',unsafe_allow_html=True)
 
-if page=="Dashboard":
-    st.markdown("### Ringkasan penelitian")
-    st.caption("Gambaran umum dataset dan jaringan bibliometrik.")
-    c=st.columns(4)
-    for col,args in zip(c,[("Total Artikel","32","Artikel terindeks","📄"),("Total Penulis","86","Penulis teridentifikasi","✍️"),("Total Referensi","1.248","Rekaman referensi","📚"),("Tahun Publikasi","2020–2026","Rentang tahun","📅")]):
-        with col: metric(*args)
-    st.write("")
-    left,right=st.columns([1.4,1])
-    with left:
-        st.markdown('<div class="panel">**Distribusi artikel per tahun**</div>',unsafe_allow_html=True)
-        fig=go.Figure(go.Bar(x=[2020,2021,2022,2023,2024,2025,2026],y=[2,0,1,4,2,12,11],marker_color="#4169E1"))
-        fig.update_layout(height=300,margin=dict(l=10,r=10,t=20,b=10),paper_bgcolor="white",plot_bgcolor="white",yaxis_title="Jumlah artikel")
-        fig.update_yaxes(gridcolor="#EEF2F7")
-        st.plotly_chart(fig,use_container_width=True)
-    with right:
-        st.markdown('<div class="panel">**Komposisi jenis dokumen**</div>',unsafe_allow_html=True)
-        fig=go.Figure(go.Pie(labels=["Article","Conference Paper"],values=[17,15],hole=.68,marker_colors=["#4169E1","#06B6D4"]))
-        fig.update_layout(height=300,margin=dict(l=5,r=5,t=20,b=5),paper_bgcolor="white",showlegend=True)
-        st.plotly_chart(fig,use_container_width=True)
-    st.markdown("### Eksplorasi jaringan")
+# DATA ILUSTRASI UNTUK PREVIEW UI, BUKAN HASIL PENELITIAN
+papers=[
+("P01","IndoBERT for Indonesian Sentiment Analysis","Author A et al.",2023,28),
+("P02","Deep Learning on Indonesian Social Media","Author B et al.",2024,31),
+("P03","Transformer-Based Sentiment Classification","Author C et al.",2025,35),
+("P04","Sentiment Analysis of App Reviews","Author D et al.",2025,24),
+("P05","BERT Model for Public Opinion Mining","Author E et al.",2025,29),
+("P06","CNN-LSTM for Indonesian Text","Author F et al.",2026,33),
+("P07","Aspect-Based Sentiment Analysis","Author G et al.",2026,30),
+("P08","Comparative Study of LSTM and BERT","Author H et al.",2026,27)]
+refs=["BERT: Pre-training of Deep Bidirectional Transformers","Attention Is All You Need","Deep Learning","IndoNLU: Benchmark and Resources","A Survey on Sentiment Analysis","Indonesian Text Classification","Recurrent Neural Networks","Convolutional Neural Networks","Pre-trained Language Models","Opinion Mining and Sentiment Analysis","Natural Language Processing","Transfer Learning for NLP"]
+authors=["Devlin et al.","Vaswani et al.","Goodfellow et al.","Wilie et al.","Liu et al.","Zhang et al.","Hochreiter & Schmidhuber","LeCun et al.","Peters et al.","Pang & Lee","Jurafsky & Martin","Pan & Yang"]
+co=[(0,1,8),(0,2,6),(0,3,4),(1,2,7),(1,4,5),(2,3,5),(2,5,4),(3,4,6),(3,6,3),(4,5,5),(4,7,4),(5,6,6),(5,8,3),(6,7,5),(6,9,4),(7,8,4),(7,10,3),(8,9,5),(9,10,4),(10,11,3),(0,11,3)]
+bc=[(0,1,5),(0,2,4),(0,3,3),(1,2,4),(1,4,3),(2,3,5),(2,5,2),(3,4,4),(3,6,3),(4,5,3),(4,7,2),(5,6,4),(5,7,3),(6,7,4),(0,7,2)]
+
+def graph(labels,edges,cut,color):
+    g=nx.Graph();g.add_nodes_from(range(len(labels)))
+    g.add_weighted_edges_from([(a,b,w) for a,b,w in edges if w>=cut])
+    pos=nx.spring_layout(g,seed=22,k=.9,weight="weight",iterations=80)
+    x=[];y=[]
+    for a,b in g.edges:x += [pos[a][0],pos[b][0],None];y += [pos[a][1],pos[b][1],None]
+    e=go.Scatter(x=x,y=y,mode="lines",line=dict(color="#bdbdb8",width=1.2),hoverinfo="none")
+    ns=list(g.nodes)
+    n=go.Scatter(x=[pos[i][0] for i in ns],y=[pos[i][1] for i in ns],mode="markers+text",
+        text=[str(i+1) for i in ns],textposition="top center",customdata=[labels[i] for i in ns],
+        hovertemplate="<b>%{customdata}</b><extra></extra>",
+        marker=dict(size=[15+g.degree(i)*3 for i in ns],color=color,line=dict(color="white",width=1.5)),
+        textfont=dict(size=10,color="#555"))
+    f=go.Figure([e,n]);f.update_layout(height=570,margin=dict(l=5,r=5,t=5,b=5),paper_bgcolor="white",plot_bgcolor="white",showlegend=False,xaxis_visible=False,yaxis_visible=False)
+    return f,g
+
+def bars(labels,values,color):
+    f=go.Figure(go.Bar(x=values,y=labels,orientation="h",marker_color=color))
+    f.update_layout(height=max(280,len(labels)*28),margin=dict(l=8,r=8,t=5,b=5),paper_bgcolor="white",plot_bgcolor="white",yaxis=dict(autorange="reversed"),font=dict(size=11,color="#555"))
+    f.update_xaxes(gridcolor="#ececea")
+    return f
+
+st.markdown("## Analisis Referensi, Jaringan Sitasi & Kositasi")
+st.markdown('<div class="muted">Eksplorasi daftar referensi, hubungan sitasi, bibliographic coupling, dan co-citation.</div>',unsafe_allow_html=True)
+st.markdown('<div class="preview">MODE PREVIEW — Seluruh angka, tabel, dan graf masih data ilustrasi untuk melihat desain, bukan hasil penelitian.</div>',unsafe_allow_html=True)
+with st.sidebar:
+    st.markdown("### 📚 Navigasi analisis")
+    page=st.radio("ANALISIS",["Ringkasan kositasi","Peta kositasi","Jaringan sitasi","Kopling bibliografis","Tabel"],label_visibility="collapsed")
+    st.divider();st.markdown("**Topik penelitian**")
+    st.caption("Analisis Sentimen pada Teks Berbahasa Indonesia Menggunakan Deep Learning dan Transformer")
+    st.divider();st.caption("Prototype antarmuka · data ilustrasi")
+
+if page=="Ringkasan kositasi":
+    cols=st.columns(6)
+    for c,(v,l) in zip(cols,[("8 / 8","paper dengan referensi"),("237","total sitasi keluar"),("96","referensi unik"),("42","referensi dikutip ≥ 2×"),("128","pasangan kositasi"),("5","sitasi antar paper")]):c.metric(l,v)
     a,b=st.columns(2)
     with a:
-        st.markdown('<div class="panel"><h3>🔗 Bibliographic Coupling</h3><p>Menghubungkan artikel berdasarkan kesamaan referensi yang digunakan.</p></div>',unsafe_allow_html=True)
+        st.markdown('<div class="card"><b>Referensi paling sering dikutip oleh korpus</b><div class="muted">Jumlah paper hasil kueri yang mengutip referensi tersebut</div></div>',unsafe_allow_html=True)
+        st.plotly_chart(bars(refs[:8],[8,7,6,5,5,4,4,3],"#257de0"),use_container_width=True)
     with b:
-        st.markdown('<div class="panel"><h3>📖 Co-Citation</h3><p>Menghubungkan referensi yang sering dikutip secara bersamaan.</p></div>',unsafe_allow_html=True)
+        st.markdown('<div class="card"><b>Pasangan referensi yang paling sering dikutip bersama</b><div class="muted">Jumlah paper yang mengutip kedua referensi sekaligus</div></div>',unsafe_allow_html=True)
+        top=sorted(co,key=lambda x:x[2],reverse=True)[:8]
+        st.plotly_chart(bars([f"{authors[x]} + {authors[y]}" for x,y,w in top],[w for x,y,w in top],"#f47230"),use_container_width=True)
+    st.markdown("### Matriks kositasi — 12 referensi")
+    mat=[[0]*12 for _ in range(12)]
+    for i,v in enumerate([8,7,6,5,5,4,4,3,3,3,2,2]):mat[i][i]=v
+    for x,y,w in co:mat[x][y]=mat[y][x]=w
+    st.dataframe(pd.DataFrame(mat,index=[f"R{i+1}" for i in range(12)],columns=[f"R{i+1}" for i in range(12)]),use_container_width=True)
+    st.markdown("### Klaster kositasi")
+    st.markdown("- **Klaster 1:** BERT, Transformer, IndoNLU\n- **Klaster 2:** Deep Learning, CNN, RNN\n- **Klaster 3:** Sentiment Analysis, Opinion Mining, NLP")
 
-elif page=="Bibliographic Coupling":
-    st.markdown("### 🔗 Bibliographic Coupling")
-    st.caption("Jaringan keterkaitan antarartikel berdasarkan referensi yang sama.")
-    c=st.columns(3)
-    for col,args in zip(c,[("Artikel dalam jaringan","12","Node artikel","📄"),("Hubungan terbentuk","21","Edge sebelum filter","🔗"),("Kekuatan maksimum","5","Shared references","⚡")]):
-        with col: metric(*args)
-    st.write("")
-    threshold=st.slider("Minimum kekuatan hubungan",1,5,2,key="bc")
-    st.caption("Semakin tinggi threshold, semakin sedikit hubungan yang ditampilkan.")
-    fig,g=network(articles,bc,threshold,"#4169E1")
-    st.markdown('<div class="panel">**Visualisasi jaringan artikel**</div>',unsafe_allow_html=True)
-    st.plotly_chart(fig,use_container_width=True)
-    st.caption(f"Graf menampilkan {g.number_of_nodes()} node dan {g.number_of_edges()} edge.")
-    df=pd.DataFrame([{"Artikel 1":articles[a],"Artikel 2":articles[b],"Kekuatan Coupling":w} for a,b,w in bc if w>=threshold]).sort_values("Kekuatan Coupling",ascending=False)
-    st.markdown("#### Pasangan artikel dengan hubungan terkuat")
+elif page=="Peta kositasi":
+    st.markdown("### Peta kositasi")
+    st.caption("Setiap simpul adalah referensi; garis menunjukkan referensi yang dikutip bersama.")
+    cut=st.slider("Kositasi minimum",1,8,2)
+    fig,g=graph(refs,co,cut,"#257de0");st.plotly_chart(fig,use_container_width=True)
+    st.caption(f"{g.number_of_nodes()} referensi · {g.number_of_edges()} hubungan setelah filter.")
+    df=pd.DataFrame([(refs[x],refs[y],w) for x,y,w in co if w>=cut],columns=["Referensi A","Referensi B","Frekuensi kositasi"]).sort_values("Frekuensi kositasi",ascending=False)
     st.dataframe(df,use_container_width=True,hide_index=True)
-    st.download_button("⬇️ Unduh tabel CSV",df.to_csv(index=False).encode("utf-8-sig"),"bibliographic_coupling_preview.csv","text/csv")
 
-elif page=="Co-Citation":
-    st.markdown("### 📖 Co-Citation")
-    st.caption("Jaringan referensi yang dikutip secara bersamaan oleh artikel penelitian.")
-    c=st.columns(3)
-    for col,args in zip(c,[("Referensi dalam jaringan","12","Node referensi","📚"),("Hubungan co-citation","21","Edge sebelum filter","🔗"),("Frekuensi maksimum","8","Co-citation frequency","⚡")]):
-        with col: metric(*args)
-    st.write("")
-    threshold=st.slider("Minimum frekuensi co-citation",1,8,3,key="cc")
-    st.caption("Atur nilai minimum agar jaringan lebih fokus pada referensi yang sering dikutip bersama.")
-    fig,g=network(refs,cc,threshold,"#8B5CF6")
-    st.markdown('<div class="panel">**Visualisasi jaringan referensi**</div>',unsafe_allow_html=True)
-    st.plotly_chart(fig,use_container_width=True)
-    st.caption(f"Graf menampilkan {g.number_of_nodes()} node dan {g.number_of_edges()} edge.")
-    df=pd.DataFrame([{"Referensi 1":refs[a],"Referensi 2":refs[b],"Frekuensi Co-Citation":w} for a,b,w in cc if w>=threshold]).sort_values("Frekuensi Co-Citation",ascending=False)
-    st.markdown("#### Pasangan referensi dengan frekuensi tertinggi")
+elif page=="Jaringan sitasi":
+    st.markdown("### Jaringan sitasi")
+    st.caption("Relasi paper penelitian dengan referensi yang digunakan.")
+    labels=[p[0]+" · "+p[1] for p in papers]+refs[:8]
+    edges=[(i,8+(i%8),1) for i in range(8)]+[(i,8+((i+1)%8),1) for i in range(8)]
+    fig,g=graph(labels,edges,1,"#257de0");st.plotly_chart(fig,use_container_width=True)
+    st.markdown('<span class="pill">Biru: paper korpus</span> &nbsp; <span class="pill">Oranye: referensi</span>',unsafe_allow_html=True)
+    st.caption("Relasi masih ilustrasi. Arah sitasi dan metadata lengkap akan dipasang dari data final.")
+
+elif page=="Kopling bibliografis":
+    st.markdown("### Kopling bibliografis")
+    st.caption("Dua artikel terhubung apabila menggunakan referensi yang sama.")
+    cut=st.slider("Referensi bersama minimum",1,5,2)
+    labels=[p[0]+" · "+p[1] for p in papers]
+    fig,g=graph(labels,bc,cut,"#00a888");st.plotly_chart(fig,use_container_width=True)
+    st.caption(f"{g.number_of_nodes()} artikel · {g.number_of_edges()} hubungan setelah filter.")
+    df=pd.DataFrame([(papers[x][1],papers[y][1],w) for x,y,w in bc if w>=cut],columns=["Artikel A","Artikel B","Referensi bersama"]).sort_values("Referensi bersama",ascending=False)
     st.dataframe(df,use_container_width=True,hide_index=True)
-    st.download_button("⬇️ Unduh tabel CSV",df.to_csv(index=False).encode("utf-8-sig"),"co_citation_preview.csv","text/csv")
+    st.download_button("Unduh tabel CSV",df.to_csv(index=False).encode("utf-8-sig"),"kopling_preview.csv","text/csv")
 
 else:
-    st.markdown("### Tentang aplikasi")
-    st.markdown('<div class="panel">',unsafe_allow_html=True)
-    st.markdown("**Analisis Bibliometrik Berbasis Graf**")
-    st.write("Aplikasi ini dirancang untuk mengeksplorasi struktur hubungan dalam kumpulan publikasi ilmiah menggunakan pendekatan analisis jaringan bibliometrik.")
-    st.markdown("**Metode yang digunakan**")
-    st.write("- Bibliographic Coupling: menghubungkan dua artikel apabila keduanya memiliki referensi yang sama.")
-    st.write("- Co-Citation: menghubungkan dua referensi apabila keduanya dikutip bersama oleh artikel lain.")
-    st.write("**Teknologi:** Python · Streamlit · NetworkX · Plotly · Pandas")
-    st.markdown('</div>',unsafe_allow_html=True)
+    st.markdown("### Tabel data")
+    t1,t2=st.tabs(["Pasangan kositasi","Paper hasil kueri"])
+    with t1:
+        df=pd.DataFrame([(refs[x],refs[y],w) for x,y,w in sorted(co,key=lambda x:x[2],reverse=True)],columns=["Referensi A","Referensi B","Kositasi"])
+        q=st.text_input("Cari pasangan referensi")
+        if q:df=df[df.astype(str).apply(lambda c:c.str.contains(q,case=False)).any(axis=1)]
+        st.dataframe(df,use_container_width=True,hide_index=True)
+        st.download_button("Unduh CSV",df.to_csv(index=False).encode("utf-8-sig"),"pasangan_kositasi_preview.csv","text/csv")
+    with t2:
+        df=pd.DataFrame(papers,columns=["ID","Judul","Penulis","Tahun","Jumlah referensi"])
+        q=st.text_input("Cari paper")
+        if q:df=df[df.astype(str).apply(lambda c:c.str.contains(q,case=False)).any(axis=1)]
+        st.dataframe(df,use_container_width=True,hide_index=True)
+        st.download_button("Unduh CSV",df.to_csv(index=False).encode("utf-8-sig"),"paper_preview.csv","text/csv")
 
-st.markdown("---")
-st.caption("BIBLIO-GRAPH · Prototype antarmuka aplikasi analisis bibliometrik")
+st.divider()
+st.caption("Analisis Referensi & Jaringan Sitasi · Prototype antarmuka")
